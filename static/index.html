@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="dark">
+<title>Ideas</title>
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="/static/icons/favicon-32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="/static/icons/favicon-16.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="stylesheet" href="/static/app.css?v={{v}}">
+</head>
+<body>
+<div id="list-view">
+<header class="masthead">
+  <div class="bar">
+    <a class="wordmark" href="#" id="home">Ideas <span id="total" class="total"></span></a>
+    <div class="search">
+      <svg aria-hidden="true" viewBox="0 0 24 24" class="ico"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="q" type="search" placeholder="Search ideas, notes, sources, tags…" aria-label="Search ideas" autocomplete="off">
+      <kbd class="hint">/</kbd>
+    </div>
+    <div class="bar-actions">
+      <div class="seg" role="group" aria-label="Layout">
+        <button type="button" id="v-grid" class="on" aria-pressed="true">Grid</button>
+        <button type="button" id="v-list" aria-pressed="false">List</button>
+      </div>
+      <button type="button" id="open-library" class="ghost">Library</button>
+    </div>
+  </div>
+  <div class="filters">
+    <div id="chips" class="chips" role="group" aria-label="Category"></div>
+    <div class="tools">
+      <span id="count" aria-live="polite"></span>
+      <button type="button" id="clear" class="link" hidden>Clear all</button>
+      <button type="button" id="more" class="ghost small" aria-expanded="false" aria-controls="more-row">Filters</button>
+    </div>
+  </div>
+  <div id="more-row" class="more-row" hidden>
+    <label class="sel"><span>Status</span><select id="f-status"><option value="">Any</option></select></label>
+    <label class="sel"><span>Sort</span><select id="sort">
+      <option value="date-desc">Newest</option><option value="date-asc">Oldest</option>
+      <option value="score-desc">Highest score</option><option value="title-asc">Title A-Z</option></select></label>
+    <label class="sel"><span>Tag</span><select id="f-tag"><option value="">Any</option></select></label>
+    <label class="sel"><span>Score</span><select id="f-score"><option value="">Any</option><option value="15">15+</option><option value="13">13+</option><option value="11">11+</option><option value="none">No saved score</option></select></label>
+    <label class="sel"><span>Has</span><select id="f-media"><option value="">Anything</option><option value="image">Saved images</option><option value="video">Video</option><option value="files">Attachments</option></select></label>
+    <label class="sel"><span>From</span><input id="f-from" type="date"></label>
+    <label class="sel"><span>To</span><input id="f-to" type="date"></label>
+  </div>
+</header>
+
+<main>
+  <section id="grid" class="grid" aria-label="Ideas"></section>
+</main>
+</div>
+
+<main id="detail" class="detail" aria-labelledby="d-title" hidden></main>
+
+<dialog id="library" class="sheet" aria-label="Library">
+  <div class="sheet-head"><h2>Library</h2><button type="button" class="ghost" data-close>Close</button></div>
+  <p class="muted">Which records to show. Legacy records are older copies from folders you list as legacy. Every one links to its current card.</p>
+  <div class="seg" id="scope" role="group" aria-label="Records">
+    <button type="button" data-v="current" class="on">Current cards</button>
+    <button type="button" data-v="legacy">Legacy copies</button>
+    <button type="button" data-v="all">Everything</button>
+  </div>
+  <div class="row"><button type="button" id="refresh" class="ghost">Reload from files</button><span id="stamp" class="muted"></span></div>
+  <details><summary>Inventory and file reconciliation</summary><div id="recon"></div></details>
+</dialog>
+
+<dialog id="handoff" class="sheet wide" aria-labelledby="ho-h">
+  <form method="dialog" id="handoff-form">
+    <div class="sheet-head"><h2 id="ho-h">Prepare brief</h2><button type="button" class="ghost" id="ho-close">Close</button></div>
+    <p class="notice" id="ho-conn"></p>
+    <div id="ho-idea" class="ho-idea"></div>
+    <label class="field">Recipient
+      <input id="ho-bot-search" type="search" placeholder="Search recipients…" autocomplete="off">
+      <select id="ho-bot" size="6" required></select></label>
+    <label class="field">What should they do? <textarea id="ho-task" rows="3" required></textarea></label>
+    <details><summary>Avoid and done-when</summary>
+      <label class="field">Avoid (one per line)<textarea id="ho-avoid" rows="4"></textarea></label>
+      <label class="field">Done when<textarea id="ho-done" rows="2"></textarea></label>
+    </details>
+    <div class="row"><button type="button" id="ho-preview">Preview brief</button><span id="ho-err" class="err"></span></div>
+    <pre id="ho-brief" class="brief" hidden></pre>
+    <p id="ho-req" class="muted small"></p>
+    <label class="confirm" hidden id="ho-confirm-wrap"><input type="checkbox" id="ho-confirm"> <span id="ho-confirm-text"></span></label>
+    <div class="row end">
+      <span id="ho-status" class="pill"></span>
+      <button type="button" id="ho-copy" disabled>Copy brief</button>
+      <button type="button" id="ho-download" disabled>Download brief</button>
+      <button type="button" id="ho-send" class="primary" disabled hidden>Queue handoff</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="share" class="sheet share-sheet" aria-labelledby="sh-h">
+  <form method="dialog" id="share-form">
+    <div class="sheet-head"><h2 id="sh-h">Share idea</h2><button type="button" class="ghost" id="sh-close">Close</button></div>
+    <p id="sh-idea" class="sh-idea"></p>
+    <div class="share-grid">
+      <div class="share-preview">
+        <iframe id="sh-frame" sandbox="" title="The card exactly as the recipient will see it" referrerpolicy="no-referrer"></iframe>
+      </div>
+      <div class="share-opts">
+        <fieldset><legend>Include</legend>
+          <label class="chk"><input type="checkbox" checked disabled> <span>Title</span></label>
+          <label class="chk"><input type="checkbox" data-opt="cover"> <span>Cover<span class="hint muted small"></span></span></label>
+          <label class="chk"><input type="checkbox" data-opt="summary"> <span>Summary</span></label>
+          <label class="chk"><input type="checkbox" data-opt="source"> <span>Source link<span class="hint muted small"></span></span></label>
+          <label class="chk"><input type="checkbox" data-opt="category"> <span>Category</span></label>
+          <label class="chk"><input type="checkbox" data-opt="date"> <span>Date</span></label>
+          <label class="chk"><input type="checkbox" data-opt="status"> <span>Status</span></label>
+          <label class="chk"><input type="checkbox" data-opt="tags"> <span>Tags</span></label>
+          <label class="chk"><input type="checkbox" data-opt="score"> <span>Score</span></label>
+        </fieldset>
+        <label class="field">Summary
+          <textarea id="sh-summary" rows="3" maxlength="700"></textarea></label>
+        <div class="row tight"><button type="button" class="linklike" id="sh-summary-reset">Reset summary</button></div>
+        <fieldset><legend>Saved videos and images (built into the card)</legend><div id="sh-media"></div></fieldset>
+        <fieldset><legend>Sections (the idea itself is on; your own notes are off unless ticked)</legend><div id="sh-notes"></div></fieldset>
+      </div>
+    </div>
+    <div class="share-foot">
+      <span id="sh-status" class="muted small" role="status" aria-live="polite"></span>
+      <div class="share-actions" id="sh-main">
+        <button type="button" id="sh-link" disabled>Copy link</button>
+        <button type="button" id="sh-pub" class="primary" disabled>Share</button>
+      </div>
+    </div>
+    <p id="sh-link-note" class="muted small"></p>
+    <div class="sh-linkrow" id="sh-linkrow" role="group" aria-label="Send this link" hidden>
+      <label class="muted small" for="sh-url">Card link</label>
+      <input id="sh-url" type="text" readonly aria-label="Link to this shared card (not the original source)" spellcheck="false">
+      <button type="button" id="sh-native" disabled>Share via…</button>
+      <button type="button" class="ghost" id="sh-x" disabled>Post on X</button>
+      <button type="button" class="ghost" id="sh-li" disabled>LinkedIn</button>
+      <button type="button" class="ghost" id="sh-del" disabled>Delete link</button>
+    </div>
+    <details class="share-more" id="sh-hist" hidden>
+      <summary id="sh-hist-sum">Links you made for this idea</summary>
+      <p class="muted small">Each link keeps showing what it showed when you made it, to anyone who has it, until you delete it.</p>
+      <ul id="sh-hist-list" class="sh-hist"></ul>
+    </details>
+    <details class="share-more" id="sh-more">
+      <summary>Save a card file instead</summary>
+      <p class="muted small">One .html file with everything ticked built in, saved on this computer; it opens in a browser. Some chat apps refuse .html files, so use Share for those.</p>
+      <p id="sh-cardsize" class="muted small"></p>
+      <div class="share-actions"><button type="button" id="sh-go" disabled>Save card file</button></div>
+    </details>
+  </form>
+</dialog>
+<script src="/static/app.js?v={{v}}"></script>
+</body>
+</html>

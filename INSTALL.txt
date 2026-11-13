@@ -1,0 +1,51 @@
+Ideas Dashboard: install
+
+A local dashboard for browsing and sharing your idea cards. It runs on your
+computer and only listens on http://127.0.0.1.
+
+You need: Python 3.10 or later.
+Optional: Pillow (automatic cover images) and ffmpeg (covers from videos, and
+converting some videos when sharing).
+
+1. Download and unpack the latest release:
+
+     https://github.com/3Fold-Labs/idea-bot-dashboard/releases/latest/download/ideas-dashboard.tar.gz
+
+   It unpacks to a folder named ideas-dashboard. Rename or move it wherever you
+   like. README.md has the exact commands for macOS, Linux and Windows.
+
+2. Open a terminal in that folder and run setup with your name:
+
+     python3 launch.py setup --display-name "Your Name"
+
+   To use an ideas folder you already have, pass its path and
+   --migrate-existing (the folder is used as it is):
+
+     python3 launch.py setup --display-name "Your Name" --ideas-root "/path/to/your/ideas" --migrate-existing
+
+   Add --desktop to also create a desktop shortcut.
+   On Windows, use py -3 in place of python3.
+
+3. Start it:
+
+     python3 launch.py start
+
+   Or double-click "Ideas Dashboard" (the .command file on a Mac, the .bat file
+   on Windows, or the shortcut setup added). The first start opens a browser
+   tab. Later starts reuse it; to open another tab, run: python3 launch.py open
+
+4. Add an idea. Save a markdown file in your ideas folder, or run:
+
+     python3 launch.py new-card --title "My first idea"
+
+   Then click Refresh from files.
+
+Other commands:
+
+     python3 launch.py status    show the local address, if running
+     python3 launch.py stop      stop the dashboard
+     python3 launch.py check     check the setup and optional tools
+
+To install Pillow:
+
+     python3 -m pip install Pillow
