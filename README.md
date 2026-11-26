@@ -53,7 +53,7 @@ Other commands:
     python3 launch.py check                       check the setup and optional tools
     python3 launch.py new-card --title "My idea"  create a new idea card
 
-You can also double-click `Ideas Dashboard.command` (macOS) or `Ideas Dashboard.bat` (Windows), or run `start.sh` / `start.bat`.
+On a Mac, `python3 install_launcher.py --desktop` adds an Ideas Dashboard app to your Desktop. It opens the dashboard without a Terminal window and brings back the tab you already have open in Google Chrome. On Windows, double-click `Ideas Dashboard.bat`. You can also run `start.sh` / `start.bat`.
 
 ## Idea cards
 

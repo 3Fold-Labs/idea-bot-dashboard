@@ -441,16 +441,56 @@ def wait_for_state(pid: int, state_path: Path, timeout: float = 8.0) -> dict | N
     return read_state(state_path)
 
 
+def chrome_installed() -> bool:
+    for base in (Path("/Applications"), Path.home() / "Applications"):
+        if (base / "Google Chrome.app").is_dir():
+            return True
+    finder = shutil.which("mdfind")
+    if not finder:
+        return False
+    try:
+        r = subprocess.run([finder, "kMDItemCFBundleIdentifier == 'com.google.Chrome'"],
+                           capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return bool(r.stdout.strip())
+
+
+def present_dashboard(a, url: str, already_running: bool) -> int:
+    """Bring the dashboard tab forward in Chrome on macOS, or open one if none exists."""
+    if not getattr(a, "show_tab", False) or a.no_open or sys.platform != "darwin":
+        print(first_open_policy(bool(a.open), bool(a.no_open), url, already_running))
+        return 0
+    url = url.rstrip("/") + "/"
+    if not chrome_installed():
+        did, how = open_browser(url)
+        print(f"Running at {url}\n" + (f"Opened the dashboard ({how})." if did else f"Could not open a browser: {how}."))
+        return 0 if did else 1
+    alias = url.replace("://127.0.0.1:", "://localhost:", 1)
+    try:
+        result = subprocess.run(
+            ["osascript", str(APP_DIR / "show_dashboard.applescript"), url, alias],
+            capture_output=True, text=True, timeout=120,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        print(f"Dashboard is running at {url}. Could not show its tab: {exc}")
+        return 1
+    if result.returncode:
+        print(f"Dashboard is running at {url}. Chrome tab selection failed: {result.stderr.strip()}")
+        if "-1743" in result.stderr:
+            print("Allow it in System Settings > Privacy & Security > Automation > Ideas Dashboard > Google Chrome.")
+        return 1
+    print(result.stdout.strip())
+    return 0
+
+
 def cmd_start(a) -> int:
     if not SERVER.is_file():
         print(f"server.py is missing from {APP_DIR}")
         return 1
     existing = running_instance(APP_DIR, STATE_FILE)
     if existing:
-        msg = first_open_policy(bool(a.open), bool(a.no_open), existing["url"], already_running=True)
-        print(msg)
-        print(f"(pid {existing.get('pid')})")
-        return 0
+        return present_dashboard(a, existing["url"], already_running=True)
     own = ow.load_owner(APP_DIR)
     if not own["configured"] and not a.allow_unconfigured:
         print("The dashboard is not set up yet. Run:")
@@ -467,8 +507,7 @@ def cmd_start(a) -> int:
         holder = port_holder(preferred)
         if holder == "ours":
             url = f"http://127.0.0.1:{preferred}/"
-            print(first_open_policy(bool(a.open), bool(a.no_open), url, already_running=True))
-            return 0
+            return present_dashboard(a, url, already_running=True)
         if holder == "other":
             print(f"Port {preferred} is in use by another program, so the dashboard was not started.")
             print("Close that program, or run:  python3 launch.py start    (picks a free port)")
@@ -487,9 +526,8 @@ def cmd_start(a) -> int:
             print("(no log)")
         return 1
     url = st["url"]
-    print(first_open_policy(bool(a.open), bool(a.no_open), url, already_running=False))
     print(f"(pid {st.get('pid')})")
-    return 0
+    return present_dashboard(a, url, already_running=False)
 
 
 def cmd_stop(a) -> int:
@@ -596,6 +634,7 @@ def main(argv=None) -> int:
     st.add_argument("--open", action="store_true", dest="open", help="open a browser tab even if one was opened before")
     st.add_argument("--fixed-port", action="store_true", help=f"use port {DEFAULT_FIXED_PORT} (desktop shortcuts do this)")
     st.add_argument("--allow-unconfigured", action="store_true")
+    st.add_argument("--show-tab", action="store_true", help="macOS: bring the dashboard tab forward in Google Chrome, or open one")
 
     sub.add_parser("stop", help="stop the dashboard server")
     sub.add_parser("status", help="print the local URL if the dashboard is running")

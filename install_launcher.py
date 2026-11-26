@@ -4,18 +4,20 @@ from __future__ import annotations
 
 import argparse
 import os
+import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-ICON = HERE / "static" / "icons" / "app-icon.png"
+ICON = next((p for p in (HERE / "static" / "icons" / n for n in ("app-icon.png", "ideas-bot-icon.png")) if p.is_file()),
+            HERE / "static" / "icons" / "app-icon.png")
 MARK = "# ideas-dashboard desktop shortcut"
 DESKTOP_MARK = "X-IdeasDashboard=1"
 LAUNCHER_SH = HERE / "start.sh"
 LAUNCHER_BAT = HERE / "Ideas Dashboard.bat"
-LAUNCHER_CMD = HERE / "Ideas Dashboard.command"
 
 
 def sh_quote(s: str) -> str:
@@ -32,47 +34,141 @@ def chmod_exec(path: Path) -> None:
     path.chmod(path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
 
-def set_icon(target: Path, icon: Path) -> bool:
-    if sys.platform != "darwin":
-        return False
-    js = ("ObjC.import('AppKit');var a=$.NSProcessInfo.processInfo.arguments;var n=a.count;"
-          "var img=$.NSImage.alloc.initWithContentsOfFile(a.objectAtIndex(n-2));"
-          "img.isNil()?'noimage':($.NSWorkspace.sharedWorkspace.setIconForFileOptions(img,a.objectAtIndex(n-1),0)?'ok':'fail')")
-    r = subprocess.run(["osascript", "-l", "JavaScript", "-e", js, str(icon), str(target)],
-                       capture_output=True, text=True, timeout=30)
-    return r.stdout.strip() == "ok"
+APP_NAME = "Ideas Dashboard.app"
+APP_BUNDLE = HERE / APP_NAME
+APP_EXEC = "IdeasDashboard"
+APP_ID = "com.threefoldlabs.ideas-dashboard-launcher"
+
+INFO_PLIST = """<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+\t<key>CFBundleDevelopmentRegion</key>
+\t<string>en</string>
+\t<key>CFBundleDisplayName</key>
+\t<string>Ideas Dashboard</string>
+\t<key>CFBundleExecutable</key>
+\t<string>IdeasDashboard</string>
+\t<key>CFBundleIconFile</key>
+\t<string>AppIcon</string>
+\t<key>CFBundleIdentifier</key>
+\t<string>com.threefoldlabs.ideas-dashboard-launcher</string>
+\t<key>CFBundleInfoDictionaryVersion</key>
+\t<string>6.0</string>
+\t<key>CFBundleName</key>
+\t<string>Ideas Dashboard</string>
+\t<key>CFBundlePackageType</key>
+\t<string>APPL</string>
+\t<key>CFBundleShortVersionString</key>
+\t<string>1.0.0</string>
+\t<key>CFBundleVersion</key>
+\t<string>1</string>
+\t<key>LSMinimumSystemVersion</key>
+\t<string>11.0</string>
+\t<key>LSUIElement</key>
+\t<true/>
+\t<key>NSHighResolutionCapable</key>
+\t<true/>
+</dict>
+</plist>
+"""
+
+APP_SCRIPT = """#!/bin/zsh
+# Ideas Dashboard launcher. Starts the local dashboard if needed and shows its tab in Chrome.
+set -eu
+
+# This file is <dashboard folder>/Ideas Dashboard.app/Contents/MacOS/IdeasDashboard.
+DIR=${0:A:h:h:h:h}
+cd "$DIR" || exit 1
+
+mkdir -p "$DIR/logs"
+exec >>"$DIR/logs/launcher.log" 2>&1
+
+LOGIN_PATH="$(/bin/zsh -lc 'printf %s "$PATH"' 2>/dev/null)" || true
+if [[ -n "${LOGIN_PATH:-}" ]]; then
+  PATH="$LOGIN_PATH"
+  export PATH
+fi
+
+if command -v python3 >/dev/null 2>&1; then
+  PY=python3
+elif command -v python >/dev/null 2>&1; then
+  PY=python
+else
+  echo "Python 3.10 or later is required. Install it and try again."
+  exit 1
+fi
+
+exec "$PY" "$DIR/launch.py" start --fixed-port --show-tab "$@"
+"""
 
 
-def has_custom_icon(target: Path) -> bool:
-    if sys.platform != "darwin":
+def make_icns(png: Path, dest: Path) -> bool:
+    """Build an .icns from a PNG with the built-in sips and iconutil tools."""
+    if not png.is_file() or not shutil.which("sips") or not shutil.which("iconutil"):
         return False
-    r = subprocess.run(["xattr", "-px", "com.apple.FinderInfo", str(target)], capture_output=True, text=True)
-    hexs = r.stdout.replace(" ", "").replace("\n", "")
-    return r.returncode == 0 and len(hexs) >= 18 and bool(int(hexs[16:18], 16) & 0x04)
+    with tempfile.TemporaryDirectory() as tmp:
+        iconset = Path(tmp) / "AppIcon.iconset"
+        iconset.mkdir()
+        for size in (16, 32, 128, 256, 512):
+            for scale in (1, 2):
+                px = size * scale
+                name = f"icon_{size}x{size}{'@2x' if scale == 2 else ''}.png"
+                r = subprocess.run(["sips", "-z", str(px), str(px), str(png), "--out", str(iconset / name)],
+                                   capture_output=True, text=True)
+                if r.returncode:
+                    return False
+        r = subprocess.run(["iconutil", "-c", "icns", str(iconset), "-o", str(dest)], capture_output=True, text=True)
+        return r.returncode == 0 and dest.is_file()
+
+
+def build_app(bundle: Path = APP_BUNDLE) -> dict:
+    """Create the windowless launcher app inside this folder. Rebuilt on every run."""
+    out: dict = {}
+    if bundle.exists() and not (bundle / "Contents" / "Info.plist").is_file():
+        out["app"] = f"skipped: {bundle} exists and is not a launcher app"
+        return out
+    if bundle.exists():
+        shutil.rmtree(bundle)
+    macos = bundle / "Contents" / "MacOS"
+    res = bundle / "Contents" / "Resources"
+    macos.mkdir(parents=True)
+    res.mkdir(parents=True)
+    (bundle / "Contents" / "Info.plist").write_text(INFO_PLIST, "utf-8")
+    (bundle / "Contents" / "PkgInfo").write_text("APPL????", "utf-8")
+    exe = macos / APP_EXEC
+    exe.write_text(APP_SCRIPT, "utf-8")
+    exe.chmod(0o755)
+    out["app"] = str(bundle)
+    out["app_icon"] = make_icns(ICON, res / "AppIcon.icns")
+    if shutil.which("codesign"):
+        r = subprocess.run(["codesign", "--force", "--sign", "-", str(bundle)], capture_output=True, text=True)
+        out["codesign"] = "ad hoc" if r.returncode == 0 else "failed: " + (r.stderr or r.stdout).strip()[:200]
+    return out
 
 
 def install_macos(desktop: bool) -> dict:
-    out = {"platform": "macos", "launcher": str(LAUNCHER_CMD)}
-    chmod_exec(LAUNCHER_CMD)
+    out = {"platform": "macos"}
     chmod_exec(HERE / "start.sh")
     chmod_exec(HERE / "stop.sh")
     chmod_exec(HERE / "launch.py")
-    if ICON.is_file():
-        out["launcher_icon"] = set_icon(LAUNCHER_CMD, ICON) and has_custom_icon(LAUNCHER_CMD)
+    out.update(build_app())
+    out["launcher"] = str(APP_BUNDLE)
     if desktop:
-        d = Path.home() / "Desktop" / "Ideas Dashboard.command"
-        if d.exists() and MARK not in d.read_text("utf-8", "replace"):
-            out["desktop"] = f"skipped: {d} exists and was not created by this installer"
-        else:
-            d.write_text(f"#!/bin/zsh\n{MARK} (made by install_launcher.py; safe to delete)\nexec {sh_quote(str(LAUNCHER_CMD))}\n", "utf-8")
-            d.chmod(0o755)
+        ddir = Path.home() / "Desktop"
+        ddir.mkdir(parents=True, exist_ok=True)
+        old = ddir / "Ideas Dashboard.command"
+        if old.is_file() and MARK in old.read_text("utf-8", "replace"):
+            old.unlink()
+            out["removed_old_shortcut"] = str(old)
+        d = ddir / APP_NAME
+        if d.is_symlink() or not d.exists():
+            if d.is_symlink():
+                d.unlink()
+            d.symlink_to(APP_BUNDLE)
             out["desktop"] = str(d)
-            if ICON.is_file():
-                out["desktop_icon"] = set_icon(d, ICON) and has_custom_icon(d)
-        try:
-            subprocess.run(["open", "-R", str(LAUNCHER_CMD)], check=False, timeout=10)
-        except OSError:
-            pass
+        else:
+            out["desktop"] = f"skipped: {d} exists and was not created by this installer"
     return out
 
 
@@ -172,7 +268,7 @@ def main(argv=None) -> int:
     ap.add_argument("--desktop", action="store_true")
     a = ap.parse_args(argv)
     out = install(desktop=a.desktop)
-    if sys.platform == "darwin" and a.desktop and out.get("launcher_icon") is False:
+    if sys.platform == "darwin" and str(out.get("app", "")).startswith("skipped"):
         return 1
     return 0
 

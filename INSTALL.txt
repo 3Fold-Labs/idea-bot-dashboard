@@ -30,9 +30,13 @@ converting some videos when sharing).
 
      python3 launch.py start
 
-   Or double-click "Ideas Dashboard" (the .command file on a Mac, the .bat file
-   on Windows, or the shortcut setup added). The first start opens a browser
-   tab. Later starts reuse it; to open another tab, run: python3 launch.py open
+   Or double-click the "Ideas Dashboard" shortcut that --desktop added (on
+   Windows you can also use the .bat file). On a Mac the shortcut opens no
+   Terminal window and brings back your dashboard tab in Google Chrome if it
+   is already open. The first time, macOS asks to let Ideas Dashboard control
+   Chrome; click OK.
+
+   To add the shortcut later: python3 install_launcher.py --desktop
 
 4. Add an idea. Save a markdown file in your ideas folder, or run:
 
