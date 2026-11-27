@@ -126,8 +126,6 @@ def render_html(payload: dict, cover_bytes: bytes | None, media: list[dict] | No
     elif cover and cover.get("kind") != "text-only" and mime:
         alt = cover.get("described_as") or "Cover image"
         out.append(f'<div class="cover"><img alt="{_e(alt)}" src="{_e(cov)}"></div>')
-    elif cover:
-        out.append(f'<div class="cover text"><span class="badge">{_e(cover.get("described_as") or "No source image")}</span></div>')
     out.append('<div class="body">')
     kick = " · ".join(x for x in (idea.get("category", ""), _fmt_date(idea.get("date"))) if x)
     if kick:

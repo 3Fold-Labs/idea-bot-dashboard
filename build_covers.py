@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pick a cover image for each current card from its saved media."""
+"""Pick a cover image for each current card: saved media, the source's preview image, or a generated image in covers/generated/."""
 from __future__ import annotations
 import argparse, hashlib, json, os, subprocess, sys, tempfile
 from datetime import datetime
@@ -13,9 +13,20 @@ import server
 try:
     from PIL import Image, ImageStat
 except ImportError:
-    sys.exit("Pillow is required (python3 -m pip install pillow)")
+    raise ImportError("Pillow is required for covers (python3 -m pip install pillow)")
 
 MAX_W = 1600
+GEN_EXTS = (".jpg", ".jpeg", ".png", ".webp")
+
+
+def generated_for(covers: Path, rel: str) -> Path | None:
+    """The cover image generated from this card's content, if one was saved (covers/generated/<card file stem>.<ext>)."""
+    stem = Path(rel).stem
+    for ext in GEN_EXTS:
+        f = covers / "generated" / f"{stem}{ext}"
+        if f.is_file():
+            return f
+    return None
 
 
 def sha256(p: Path) -> str:
@@ -121,7 +132,21 @@ def update(idx: dict, covers: Path, force: bool = False) -> dict:
         vids = [x for x in own if x["kind"] == "video"]
         try:
             want, ov = None, overrides.get(rel)
-            if ov:
+            gen = generated_for(covers, rel)
+            if ov and ov.get("generated"):
+                if gen is None:
+                    problems.append(f"{rel}: override asks for the generated cover but covers/generated has none; using the automatic cover")
+                else:
+                    want = ("generated", str(gen), _stat_sig(str(gen)))
+                ov = None
+            elif ov and ov.get("image"):
+                im_ = next((x for x in imgs if Path(x["abs"]).name == ov.get("image")), None)
+                if im_ is None:
+                    problems.append(f"{rel}: override image {ov.get('image')!r} is not saved with this card; using the automatic cover")
+                else:
+                    want = ("saved-image", im_["abs"], _stat_sig(im_["abs"]) + "|override")
+                ov = None
+            elif ov:
                 v = next((x for x in vids if Path(x["abs"]).name == ov.get("video")), None)
                 if v is None:
                     problems.append(f"{rel}: override video {ov.get('video')!r} is not saved with this card; using the automatic cover")
@@ -148,11 +173,14 @@ def update(idx: dict, covers: Path, force: bool = False) -> dict:
                 f = covers / "source" / hit["file"] if hit else None
                 if f and f.is_file():
                     want = ("source-media", str(f), "src|" + hit["sha256"])
+            if want is None and gen is not None:
+                want = ("generated", str(gen), _stat_sig(str(gen)))
             if want is None:
                 manifest.pop(key, None)
                 reason = next((v for k, v in unavailable.items() if c["id"].startswith(k)), None)
                 missing[key] = {"card_rel": rel, "reason": reason or (old_missing.get(key) or {}).get("reason")
-                                or ("conversation idea, no source link" if not c["source_urls"] else "no image saved with the card or found at the source")}
+                                or ("conversation idea, no source link" if not c["source_urls"] else "no image saved with the card or found at the source"),
+                                "generate_to": f"generated/{Path(rel).stem}.jpg"}
                 continue
             kind, spath, sig = want
             prev = old_covers.get(key)
@@ -179,6 +207,11 @@ def update(idx: dict, covers: Path, force: bool = False) -> dict:
                 w, h = save_jpeg(im, dst)
                 entry = {"kind": kind, "illustrative": False, "source_path": spath, "source_sha256": sha256(Path(spath)),
                          "caption": "Cover: frame from the video saved with this card"}
+            elif kind == "generated":
+                with Image.open(spath) as im:
+                    w, h = save_jpeg(im, dst)
+                entry = {"kind": kind, "illustrative": False, "source_path": spath, "source_sha256": sha256(Path(spath)),
+                         "caption": "Cover: image made from this card's content"}
             else:
                 if sha256(Path(spath)) != hit["sha256"]:
                     raise RuntimeError("downloaded source file does not match its recorded sha256")
@@ -199,7 +232,7 @@ def update(idx: dict, covers: Path, force: bool = False) -> dict:
             problems.append(f"{rel}: {type(ex).__name__}: {ex}"[:200])
             if key not in manifest:
                 missing[key] = {"card_rel": rel, "reason": "cover not built yet (media unreadable)"}
-    manifest = {k: e for k, e in manifest.items() if e.get("kind") in ("saved-image", "video-frame", "source-media") and not e.get("illustrative")}
+    manifest = {k: e for k, e in manifest.items() if e.get("kind") in ("saved-image", "video-frame", "source-media", "generated") and not e.get("illustrative")}
     changed = built or manifest != old_covers or missing != old_missing
     if changed:
         out = {"schema": "ideas-dashboard.covers.v1", "generated_at": datetime.now().astimezone().isoformat(timespec="seconds"), "covers": manifest, "missing": missing}

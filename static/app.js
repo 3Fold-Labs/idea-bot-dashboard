@@ -289,11 +289,7 @@
     return null;
   }
   function textLed(c, big) {
-    const n = c.no_cover || { label: "No source image", detail: "" };
-    return el("div", { class: "textled" + (big ? " big" : "") },
-      el("span", { class: "tl-kind", text: n.label }),
-      el("span", { class: "tl-title", text: c.title }),
-      n.detail ? el("span", { class: "tl-detail", text: n.detail }) : null);
+    return el("div", { class: "cover-pending" + (big ? " big" : ""), "aria-hidden": "true" });
   }
   const srcHref = (c) => (c.source_link ? safeHref(c.source_link) : null);
   function cardEl(c) {
@@ -428,7 +424,7 @@
       if (su) cap.push(" · ", ext(su, prettyUrl(su)));
       if (cv.inherited_from) cap.push(" (cover of the current card)");
       fig = el("figure", { class: "d-cover" }, el("button", { type: "button", class: "vw-open", ...viewItem("image", cv.url, cv.caption || "Cover image"), "aria-label": "View larger: " + (cv.caption || "cover image") }, el("img", { src: cv.url, class: cv.height > cv.width ? "tall" : null, alt: cv.caption || "Cover image" })), el("figcaption", {}, cap));
-    } else fig = el("figure", { class: "d-cover" }, textLed(c, true), el("figcaption", { text: (c.no_cover && c.no_cover.reason) || "No source image" }));
+    } else fig = el("figure", { class: "d-cover" }, textLed(c, true));
     const body = el("div", { class: "d-content" });
     if (state.tab === "raw") body.append(el("pre", { class: "raw", text: c.raw }), el("p", {}, el("a", { href: "/api/raw/" + c.id, target: "_blank", rel: "noopener" }, "Open exact file bytes")));
     else buildOverview(c, body);

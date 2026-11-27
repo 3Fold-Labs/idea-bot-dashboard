@@ -267,7 +267,7 @@ def make_excerpt(sections: list[dict], limit: int = 320) -> str:
     return out
 
 
-LIVE_COVER_KINDS = ("saved-image", "video-frame", "source-media")
+LIVE_COVER_KINDS = ("saved-image", "video-frame", "source-media", "generated")
 
 
 def source_link(c) -> str | None:
@@ -916,7 +916,7 @@ class App:
                                "problems": len(res["problems"])}
             if res["built"] or res["problems"]:
                 sys.stderr.write(f"{datetime.now():%H:%M:%S} covers: built {res['built']}, kept {res['kept']}, problems {res['problems']}\n")
-        except Exception as ex:
+        except (Exception, SystemExit) as ex:
             self.cover_last = {"at": datetime.now().astimezone().isoformat(timespec="seconds"), "error": f"{type(ex).__name__}: {ex}"[:200]}
             sys.stderr.write(f"cover update failed: {ex}\n")
         finally:

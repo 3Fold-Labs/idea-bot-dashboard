@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import glob
 import http.client
 import json
 import os
@@ -45,6 +46,33 @@ def python_executable() -> str:
             if found:
                 return found
     return sys.executable or "python3"
+
+
+def server_python() -> str:
+    """Interpreter for the server: this one if it has Pillow (covers need it), else the first Python 3.10+ on PATH (or in a
+    common install folder) that does, else this one. Stops a launcher whose PATH puts a bare Python first from silently disabling covers."""
+    here = python_executable()
+    if _has_module("PIL"):
+        return here
+    seen = {str(Path(here).resolve())}
+    cands = [Path(d) / n for d in os.environ.get("PATH", "").split(os.pathsep) if d for n in ("python3", "python")]
+    home = Path.home()
+    for pat in (".local/share/mise/installs/python/*/bin/python3", ".pyenv/versions/*/bin/python3", ".asdf/installs/python/*/bin/python3"):
+        cands += sorted(home.glob(pat), reverse=True)
+    for pat in ("/Library/Frameworks/Python.framework/Versions/3.*/bin/python3", "/opt/homebrew/bin/python3.*", "/usr/local/bin/python3.*"):
+        cands += sorted((Path(x) for x in glob.glob(pat) if not x.endswith("-config")), reverse=True)
+    for f in cands:
+        try:
+            if not f.is_file() or str(f.resolve()) in seen:
+                continue
+            seen.add(str(f.resolve()))
+            r = subprocess.run([str(f), "-c", "import sys, PIL; sys.exit(0 if sys.version_info >= (3, 10) else 1)"],
+                               capture_output=True, timeout=15)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if r.returncode == 0:
+            return str(f)
+    return here
 
 
 def python_ok() -> tuple[bool, str]:
@@ -416,7 +444,7 @@ def cmd_new_card(a) -> int:
 def spawn_server(port: int, root: Path, state_path: Path) -> subprocess.Popen:
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     log = open(LOG_FILE, "a", encoding="utf-8")
-    cmd = [python_executable(), str(SERVER), "--root", str(root), "--port", str(port), "--state-file", str(state_path)]
+    cmd = [server_python(), str(SERVER), "--root", str(root), "--port", str(port), "--state-file", str(state_path)]
     kw = dict(cwd=str(APP_DIR), stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
     if sys.platform == "win32":
         flags = 0

@@ -65,6 +65,8 @@ main{padding:20px clamp(16px,4vw,40px) 80px}
 .textled .tl-title{font-size:20px;line-height:1.25;font-weight:650;color:#d8d7d2;letter-spacing:-.01em;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .textled .tl-detail{font-size:12.5px;color:var(--faint)}
 .textled.big{aspect-ratio:3/2;max-height:280px;border-radius:12px;border:1px solid var(--line)}
+.cover-pending{width:100%;height:100%;background:radial-gradient(120% 90% at 20% 15%,#3a3a44 0%,#26262c 45%,#1b1b1f 100%)}
+.cover-pending.big{aspect-ratio:3/2;max-height:280px;border-radius:12px;border:1px solid var(--line)}
 .card h3 a{text-decoration:none}.card h3 a:hover{text-decoration:underline;text-underline-offset:3px}
 .card-actions{display:flex;flex-wrap:wrap;align-items:center;gap:2px 4px;padding-top:8px;border-top:1px solid var(--line);margin-top:4px}
 .card-actions>:first-child{margin-left:-8px}

@@ -229,10 +229,11 @@ def build_payload(card: dict, opts: dict, ids: set[str], now: datetime | None = 
     cover = None
     cv = card.get("cover")
     if o["cover"]:
-        if cv and cover_file and cv.get("kind") in ("saved-image", "video-frame", "source-media"):
+        if cv and cover_file and cv.get("kind") in ("saved-image", "video-frame", "source-media", "generated"):
             cover = {"kind": cv["kind"], "described_as": {"saved-image": "Image saved with this idea",
                                                          "video-frame": "Frame from a video saved with this idea",
-                                                         "source-media": "Preview image from the original source"}[cv["kind"]]}
+                                                         "source-media": "Preview image from the original source",
+                                                         "generated": "Image made from this idea's content"}[cv["kind"]]}
             if cv["kind"] == "source-media":
                 for k in ("source_url", "media_url"):
                     pu = public_url(cv.get(k))
@@ -579,25 +580,6 @@ def render_png(payload: dict, cover_path: Path | None) -> tuple[bytes, dict]:
         def _paste(img, d, y0=y, src=src, h=cover_h):
             img.paste(_cover_fit(src, cw, h), (M, y0))
         pt.ops.append(("fn", _paste))
-        y += cover_h
-    elif cover:
-        f_l, f_d = Fonts(22), Fonts(26)
-        label = (cover.get("described_as") or "No source image").upper()
-        detail = "Source: " + idea["source"]["site"] if idea.get("source") else "No source image"
-        dl = wrap(detail, f_d, tw)
-        cover_h = 28 + 40 + 22 + len(dl) * 38 + 26
-        def _bg(img, d, y0=y, h=cover_h):
-            g = Image.linear_gradient("L").resize((cw, h))
-            base = Image.new("RGB", (cw, h), (38, 38, 43)); dark = Image.new("RGB", (cw, h), (28, 28, 32))
-            img.paste(Image.composite(dark, base, g), (M, y0))
-            lw = f_l.width(label) + 36
-            d.rounded_rectangle((M + P, y0 + 28, M + P + lw, y0 + 28 + 40), 20, outline=(70, 70, 78), width=2)
-            d.line((M, y0 + h - 1, M + cw, y0 + h - 1), fill=LINE, width=2)
-        pt.ops.append(("fn", _bg))
-        pt.text((M + P + 18, y + 28 + 8), label, f_l, MUTED)
-        yy = y + 28 + 40 + 22
-        for ln in dl:
-            pt.text((M + P, yy), ln, f_d, FAINT); yy += 38
         y += cover_h
     y += 34
     kick = " · ".join(x for x in (idea.get("category", "").upper(), _fmt_date(idea.get("date"))) if x)
