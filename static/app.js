@@ -41,6 +41,88 @@
     });
   }
   document.querySelectorAll("dialog").forEach(makeDismissible);
+  const viewer = (() => {
+    const d = el("dialog", { id: "viewer", class: "viewer", "aria-label": "Picture viewer" });
+    const count = el("span", { class: "vw-count", "aria-live": "polite" }), cap = el("span", { class: "vw-cap" });
+    const dl = el("a", { class: "vw-btn vw-dl", download: "", title: "Download" }, "Download");
+    const close = el("button", { type: "button", class: "vw-btn vw-close", "aria-label": "Close viewer", title: "Close (Esc)" }, "✕");
+    const prev = el("button", { type: "button", class: "vw-nav vw-prev", "aria-label": "Previous picture" }, "‹");
+    const next = el("button", { type: "button", class: "vw-nav vw-next", "aria-label": "Next picture" }, "›");
+    const stage = el("div", { class: "vw-stage" });
+    d.append(el("div", { class: "vw-bar" }, count, cap, dl, close), el("div", { class: "vw-main" }, stage, prev, next));
+    document.body.append(d);
+    let items = [], i = 0, opener = null, media = null, cache = [];
+    const isOpen = () => d.open;
+    function stopMedia() { if (media && media.tagName === "VIDEO") { media.pause(); media.removeAttribute("src"); media.load(); } }
+    function show(n) {
+      if (!items.length) return;
+      i = (n + items.length) % items.length;
+      const it = items[i];
+      stopMedia(); d.classList.remove("zoomed");
+      media = it.kind === "video"
+        ? el("video", { class: "vw-media", src: it.url, controls: true, playsinline: true, preload: "metadata" })
+        : el("img", { class: "vw-media", src: it.url, alt: it.name || "Picture", draggable: "false", decoding: "async" });
+      if (media.tagName === "IMG") media.addEventListener("load", () => media.classList.toggle("can-zoom", media.naturalWidth > media.clientWidth + 2 || media.naturalHeight > media.clientHeight + 2));
+      stage.replaceChildren(media); stage.scrollLeft = stage.scrollTop = 0;
+      const many = items.length > 1;
+      count.textContent = many ? `${i + 1} of ${items.length}` : ""; count.hidden = !many;
+      cap.textContent = it.name || ""; prev.hidden = next.hidden = !many;
+      if (it.dl) { dl.href = it.dl; dl.hidden = false; } else { dl.removeAttribute("href"); dl.hidden = true; }
+      cache = many ? [items[(i + 1) % items.length], items[(i - 1 + items.length) % items.length]].filter((x) => x.kind === "image").map((x) => { const p = new Image(); p.src = x.url; return p; }) : [];
+    }
+    function open(list, n, from, play) {
+      items = list; opener = from || document.activeElement;
+      document.documentElement.classList.add("vw-lock");
+      if (!d.open) d.showModal();
+      show(n); close.focus({ preventScroll: true });
+      if (play && media && media.tagName === "VIDEO") { const pr = media.play(); if (pr && pr.catch) pr.catch(() => {}); }
+    }
+    d.addEventListener("close", () => {
+      stopMedia(); media = null; cache = []; stage.replaceChildren(); d.classList.remove("zoomed");
+      document.documentElement.classList.remove("vw-lock");
+      if (opener && opener.isConnected && opener.focus) opener.focus({ preventScroll: true }); opener = null;
+    });
+    for (const [b, act] of [[prev, () => show(i - 1)], [next, () => show(i + 1)], [close, () => d.close()]]) {
+      b.addEventListener("click", act);
+      b.addEventListener("touchend", (e) => { if (e.changedTouches.length === 1) { e.preventDefault(); act(); } });
+    }
+    d.addEventListener("cancel", (e) => { e.preventDefault(); d.close(); });
+    d.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); d.close(); }
+      else if ((e.key === "ArrowRight" || e.key === "ArrowLeft") && !(e.target.tagName === "VIDEO") && items.length > 1) { e.preventDefault(); show(i + (e.key === "ArrowRight" ? 1 : -1)); }
+    });
+    let downOn = null;
+    d.addEventListener("pointerdown", (e) => { downOn = e.target; });
+    d.addEventListener("click", (e) => {
+      const t = e.target, started = downOn; downOn = null;
+      if (t === media && media.tagName === "IMG") {
+        if (!media.classList.contains("can-zoom") && !d.classList.contains("zoomed")) return;
+        const r = media.getBoundingClientRect(), fx = (e.clientX - r.left) / r.width, fy = (e.clientY - r.top) / r.height;
+        d.classList.toggle("zoomed");
+        if (d.classList.contains("zoomed")) { stage.scrollLeft = fx * stage.scrollWidth - stage.clientWidth / 2; stage.scrollTop = fy * stage.scrollHeight - stage.clientHeight / 2; }
+        return;
+      }
+      if (t !== started) return;
+      if (t === d || t === stage || (t.classList && (t.classList.contains("vw-main") || t.classList.contains("vw-bar")))) d.close();
+    });
+    let sx = null, sy = 0;
+    stage.addEventListener("touchstart", (e) => { sx = e.touches.length === 1 && !d.classList.contains("zoomed") ? e.touches[0].clientX : null; sy = e.touches[0].clientY; }, { passive: true });
+    stage.addEventListener("touchmove", (e) => { if (e.touches.length > 1) sx = null; }, { passive: true });
+    stage.addEventListener("touchend", (e) => {
+      if (sx == null || items.length < 2) return;
+      const t = e.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy; sx = null;
+      if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.3) { show(i + (dx < 0 ? 1 : -1)); downOn = null; }
+    });
+    return { open, isOpen };
+  })();
+  const viewItem = (kind, url, name, dl) => ({ "data-vw": kind, "data-vw-url": url, "data-vw-name": name || "", "data-vw-dl": dl || null });
+  document.addEventListener("click", (e) => {
+    if (e.defaultPrevented || e.button !== 0) return;
+    const t = e.target instanceof Element ? e.target.closest("[data-vw]") : null; if (!t || t.closest("#viewer")) return;
+    const scope = t.closest("#detail") || document, all = [...scope.querySelectorAll("[data-vw]")];
+    const list = all.map((n) => ({ kind: n.dataset.vw, url: n.dataset.vwUrl, name: n.dataset.vwName, dl: n.dataset.vwDl || null }));
+    e.preventDefault(); viewer.open(list, Math.max(0, all.indexOf(t)), t, t.dataset.vw === "video");
+  });
   const safeHref = (u) => { try { const x = new URL(u, location.href); return ["http:", "https:"].includes(x.protocol) ? x.href : null; } catch { return null; } };
   const ext = (u, label) => el("a", { href: u, target: "_blank", rel: "noopener noreferrer" }, label || u);
   const norm = (s) => (s || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -339,13 +421,13 @@
     let fig;
     const lead = heroVideo(c);
     if (lead) {
-      fig = el("figure", { class: "d-cover d-hero-video" }, el("video", { src: lead.url, controls: true, preload: "metadata", playsinline: true, poster: cv ? cv.url : null, class: cv && cv.height > cv.width ? "tall" : null }), el("figcaption", { text: lead.name }));
+      fig = el("figure", { class: "d-cover d-hero-video" }, el("video", { src: lead.url, controls: true, preload: "metadata", playsinline: true, poster: cv ? cv.url : null, class: cv && cv.height > cv.width ? "tall" : null }), expandBtn(lead), el("figcaption", { text: lead.name }));
     } else if (cv) {
       const cap = [cv.caption || "Cover from this card's saved files"];
       const su = cv.source_url && safeHref(cv.source_url);
       if (su) cap.push(" · ", ext(su, prettyUrl(su)));
       if (cv.inherited_from) cap.push(" (cover of the current card)");
-      fig = el("figure", { class: "d-cover" }, el("img", { src: cv.url, class: cv.height > cv.width ? "tall" : null, alt: cv.caption || "Cover image" }), el("figcaption", {}, cap));
+      fig = el("figure", { class: "d-cover" }, el("button", { type: "button", class: "vw-open", ...viewItem("image", cv.url, cv.caption || "Cover image"), "aria-label": "View larger: " + (cv.caption || "cover image") }, el("img", { src: cv.url, class: cv.height > cv.width ? "tall" : null, alt: cv.caption || "Cover image" })), el("figcaption", {}, cap));
     } else fig = el("figure", { class: "d-cover" }, textLed(c, true), el("figcaption", { text: (c.no_cover && c.no_cover.reason) || "No source image" }));
     const body = el("div", { class: "d-content" });
     if (state.tab === "raw") body.append(el("pre", { class: "raw", text: c.raw }), el("p", {}, el("a", { href: "/api/raw/" + c.id, target: "_blank", rel: "noopener" }, "Open exact file bytes")));
@@ -374,12 +456,13 @@
   const samePath = (a, b) => !!a && !!b && a.replace(/\/+$/, "") === b.replace(/\/+$/, "");
   const coverVideo = (c) => (c.cover && c.cover.kind === "video-frame" ? c.assets.find((a) => a.kind === "video" && samePath(a.abs, c.cover.source_path)) : null) || null;
   const heroVideo = (c) => coverVideo(c) || c.assets.filter((a) => a.kind === "video").sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))[0] || null;
+  const expandBtn = (a) => el("button", { type: "button", class: "vw-expand", ...viewItem("video", a.url, a.name, a.url + "?download=1"), "aria-label": "Play larger: " + a.name, title: "Play larger" }, "⤢");
   function buildOverview(c, body) {
     const lead = heroVideo(c), cimg = c.cover && c.cover.kind === "saved-image" ? c.cover.source_path : null;
     const imgs = c.assets.filter((a) => a.kind === "image" && !samePath(a.abs, cimg)), vids = c.assets.filter((a) => a.kind === "video" && a !== lead), other = c.assets.filter((a) => !["image", "video"].includes(a.kind));
     if (imgs.length || vids.length) body.append(el("section", { class: "d-media", "aria-label": "Saved media" }, el("div", { class: "gallery" },
-      vids.map((a) => el("figure", {}, el("video", { src: a.url, controls: true, preload: "metadata", playsinline: true }), el("figcaption", { text: a.name }))),
-      imgs.map((a) => el("figure", {}, el("a", { href: a.url, target: "_blank", rel: "noopener" }, el("img", { src: a.url, alt: a.name, loading: "lazy" })), el("figcaption", { text: a.name }))))));
+      vids.map((a) => el("figure", {}, el("video", { src: a.url, controls: true, preload: "metadata", playsinline: true }), expandBtn(a), el("figcaption", { text: a.name }))),
+      imgs.map((a) => el("figure", {}, el("button", { type: "button", class: "vw-open", ...viewItem("image", a.url, a.name, a.url + "?download=1"), "aria-label": "View larger: " + a.name }, el("img", { src: a.url, alt: a.name, loading: "lazy" })), el("figcaption", { text: a.name }))))));
     if (c.translation_needed) body.append(el("p", { class: "muted small untranslated", text: `Translation needed: ${c.translation_needed} passage${c.translation_needed > 1 ? "s" : ""} not yet in English ${c.translation_needed > 1 ? "are" : "is"} marked [translation needed]. The original is in Raw markdown.` }));
     if (c.display_edits && c.display_edits.state === "stale") body.append(el("p", { class: "muted small untranslated", text: "This card changed after its wording was reviewed, so the reviewed wording is not applied." }));
     for (const s of c.sections) {
